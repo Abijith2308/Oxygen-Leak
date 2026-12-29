@@ -12,6 +12,7 @@
   const oxygenTextEl = document.getElementById("oxygen-text");
   const o2WarningEl = document.getElementById("o2-warning");
   const leaksTextEl = document.getElementById("leaks-text");
+  const scannerTextEl = document.getElementById("scanner-text");
   const sectorTextEl = document.getElementById("sector-text");
   const scoreTextEl = document.getElementById("score-text");
   const statusHintEl = document.getElementById("status-hint");
@@ -243,6 +244,9 @@
   let shake = 0;
   let time = 0;
   let sectorTimer = 0;
+  let scannerStrength = 0;
+  let scannerNearest = null;
+  let scannerPulse = 0;
 
   const player = {
     x: W / 2,
@@ -413,6 +417,9 @@
     player.angle = -Math.PI / 2;
     player.sealing = false;
     player.sealTarget = null;
+    scannerNearest = null;
+    scannerStrength = 0;
+    scannerPulse = 0;
 
     // Spread leaks across distinct rooms first
     const leakCount = Math.min(LEAK_CANDIDATES.length, 3 + sector);
@@ -561,6 +568,11 @@
 
     const sealedCount = leaks.filter((l) => l.sealed).length;
     leaksTextEl.textContent = `${sealedCount} / ${leaks.length}`;
+    if (scannerTextEl) {
+      const sigPct = Math.round(scannerStrength * 100);
+      scannerTextEl.textContent = `${sigPct}%`;
+      scannerTextEl.style.color = sigPct >= 75 ? "#fb7185" : sigPct >= 40 ? "#fbbf24" : "#38bdf8";
+    }
     sectorTextEl.textContent = String(sector);
     scoreTextEl.textContent = String(score);
   }
@@ -774,6 +786,18 @@
 
     player.sealing = false;
     player.sealTarget = null;
+
+    // Update leak proximity scanner (signal 0..1 gets stronger near active leaks)
+    scannerNearest = nearestLeak;
+    if (nearestLeak) {
+      const maxRange = 460;
+      scannerStrength = Math.max(0.08, Math.min(1, 1 - nearestDist / maxRange));
+      const pulseSpeed = 1.4 + scannerStrength * 4.5;
+      scannerPulse = (scannerPulse + dt * pulseSpeed) % 1;
+    } else {
+      scannerStrength = 0;
+      scannerPulse = 0;
+    }
 
     if (nearestLeak && nearestDist <= 56) {
       if (wantsSeal) {
@@ -1334,6 +1358,26 @@
     // Astronaut
     ctx.save();
     ctx.translate(player.x, player.y);
+
+    // Expanding leak scanner sonar ring (pulses faster & stronger near active leaks)
+    if (mode === "playing" && scannerNearest) {
+      const ringR = 18 + scannerPulse * (42 + scannerStrength * 30);
+      const ringAlpha = (1 - scannerPulse) * (0.18 + scannerStrength * 0.45);
+      const col = scannerStrength >= 0.75 ? "244, 63, 94" : scannerStrength >= 0.4 ? "251, 191, 36" : "56, 189, 248";
+      ctx.strokeStyle = `rgba(${col}, ${ringAlpha.toFixed(3)})`;
+      ctx.lineWidth = 1.5 + scannerStrength * 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Directional arc pointing toward nearest active leak
+      const a = Math.atan2(scannerNearest.y - player.y, scannerNearest.x - player.x);
+      ctx.strokeStyle = `rgba(${col}, ${(0.45 + scannerStrength * 0.55).toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, a - 0.35, a + 0.35);
+      ctx.stroke();
+    }
 
     // Subtle proximity pointers to open leaks
     if (mode === "playing") {
