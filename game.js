@@ -31,6 +31,54 @@
     wall: 14,
   };
 
+  // Recessed viewport windows looking out into space
+  const WINDOWS = [
+    { x: 112, y: 36, w: 120, h: 14, orient: "h" },
+    { x: 416, y: 36, w: 128, h: 14, orient: "h" },
+    { x: 728, y: 36, w: 120, h: 14, orient: "h" },
+    { x: 112, y: H - 50, w: 120, h: 14, orient: "h" },
+    { x: 416, y: H - 50, w: 128, h: 14, orient: "h" },
+    { x: 728, y: H - 50, w: 120, h: 14, orient: "h" },
+    { x: 44, y: 122, w: 14, h: 86, orient: "v" },
+    { x: 44, y: 374, w: 14, h: 86, orient: "v" },
+    { x: W - 58, y: 122, w: 14, h: 86, orient: "v" },
+    { x: W - 58, y: 374, w: 14, h: 86, orient: "v" },
+  ];
+
+  // Industrial pipes running along corridors and rooms
+  const PIPES = [
+    { x1: 72, y1: 256, x2: 314, y2: 256, color: "#0ea5e9" },
+    { x1: 646, y1: 256, x2: 888, y2: 256, color: "#0ea5e9" },
+    { x1: 72, y1: 324, x2: 314, y2: 324, color: "#f59e0b" },
+    { x1: 646, y1: 324, x2: 888, y2: 324, color: "#f59e0b" },
+    { x1: 334, y1: 68, x2: 334, y2: 210, color: "#38bdf8" },
+    { x1: 626, y1: 68, x2: 626, y2: 210, color: "#38bdf8" },
+    { x1: 334, y1: 372, x2: 334, y2: 512, color: "#f43f5e" },
+    { x1: 626, y1: 372, x2: 626, y2: 512, color: "#f43f5e" },
+  ];
+
+  // Control panels / consoles inside rooms (decorative deck fixtures)
+  const PANELS = [
+    { x: 142, y: 60, w: 72, h: 20, accent: "#34d399" },   // Medbay
+    { x: 400, y: 60, w: 160, h: 22, accent: "#38bdf8" },  // Command main console
+    { x: 740, y: 60, w: 76, h: 20, accent: "#a78bfa" },   // Comms
+    { x: 138, y: 500, w: 80, h: 20, accent: "#fbbf24" },  // Cargo Bay
+    { x: 416, y: 498, w: 128, h: 22, accent: "#f43f5e" }, // Reactor
+    { x: 738, y: 500, w: 84, h: 20, accent: "#fb923c" },  // Engine Room
+  ];
+
+  // Emergency warning lights mounted near doorways & hubs
+  const WARNING_LIGHTS = [
+    { x: 194, y: 244, phase: 0.0 },
+    { x: 194, y: 336, phase: 1.6 },
+    { x: 766, y: 244, phase: 0.8 },
+    { x: 766, y: 336, phase: 2.4 },
+    { x: 432, y: 228, phase: 0.4 },
+    { x: 528, y: 228, phase: 2.0 },
+    { x: 432, y: 352, phase: 1.2 },
+    { x: 528, y: 352, phase: 2.8 },
+  ];
+
   // Astronaut starting point (Airlock Spawn Pad in the central hub)
   const START_POS = {
     x: W / 2,
@@ -544,19 +592,21 @@
       openCount++;
       leak.pulse += dt * 5;
 
-      // Hissing oxygen particles venting out
-      if (Math.random() < 0.48) {
-        const spread = (Math.random() - 0.5) * 0.65;
-        const baseA = Math.atan2(leak.ny, leak.nx) + spread;
-        const spd = 55 + Math.random() * 85;
+      // Animated gas particles venting out (mist puffs + high-speed O2 streaks)
+      const baseAngle = Math.atan2(leak.ny, leak.nx);
+      if (Math.random() < 0.72) {
+        const spread = (Math.random() - 0.5) * 0.55;
+        const a = baseAngle + spread;
+        const spd = 48 + Math.random() * 95;
+        const isMist = Math.random() < 0.52;
         spawnParticle(
-          leak.x,
-          leak.y,
-          Math.cos(baseA) * spd,
-          Math.sin(baseA) * spd,
-          0.35 + Math.random() * 0.28,
-          2 + Math.random() * 2.2,
-          Math.random() < 0.4 ? "#f43f5e" : "#bae6fd"
+          leak.x + (Math.random() - 0.5) * 4,
+          leak.y + (Math.random() - 0.5) * 4,
+          Math.cos(a) * spd,
+          Math.sin(a) * spd,
+          isMist ? 0.55 + Math.random() * 0.35 : 0.25 + Math.random() * 0.2,
+          isMist ? 4.5 + Math.random() * 4.5 : 1.6 + Math.random() * 1.4,
+          isMist ? "rgba(186, 230, 253, 0.42)" : (Math.random() < 0.35 ? "#f43f5e" : "#e0f2fe")
         );
       }
 
@@ -668,6 +718,25 @@
       ctx.fill();
     }
 
+    // Distant nebula & planet glow visible outside the station windows
+    const neb = ctx.createRadialGradient(110, 120, 10, 110, 120, 260);
+    neb.addColorStop(0, "rgba(56, 189, 248, 0.14)");
+    neb.addColorStop(1, "rgba(56, 189, 248, 0)");
+    ctx.fillStyle = neb;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle planet silhouette peeking near upper-right space
+    ctx.save();
+    const pGrad = ctx.createRadialGradient(880, 44, 8, 905, 68, 72);
+    pGrad.addColorStop(0, "rgba(125, 211, 252, 0.32)");
+    pGrad.addColorStop(0.55, "rgba(30, 58, 138, 0.28)");
+    pGrad.addColorStop(1, "rgba(4, 7, 14, 0)");
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.arc(905, 68, 72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     // Station interior base floor
     ctx.fillStyle = "#0b1322";
     ctx.fillRect(STATION.x, STATION.y, STATION.w, STATION.h);
@@ -741,8 +810,77 @@
       ctx.fillText(room.name, room.labelX, room.labelY);
     }
 
-    // Outer hull walls
-    ctx.strokeStyle = "#334155";
+    // Industrial pipes with flange joints
+    for (const p of PIPES) {
+      const isHoriz = p.y1 === p.y2;
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(p.x1, p.y1);
+      ctx.lineTo(p.x2, p.y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = 0.42;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(p.x1, p.y1);
+      ctx.lineTo(p.x2, p.y2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Specular highlight
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(p.x1, p.y1 - 1.5);
+      ctx.lineTo(p.x2, p.y2 - 1.5);
+      ctx.stroke();
+
+      // Flange rings
+      ctx.fillStyle = "#64748b";
+      const len = Math.hypot(p.x2 - p.x1, p.y2 - p.y1);
+      const count = Math.floor(len / 58);
+      for (let i = 1; i < count; i++) {
+        const t = i / count;
+        const fx = p.x1 + (p.x2 - p.x1) * t;
+        const fy = p.y1 + (p.y2 - p.y1) * t;
+        if (isHoriz) ctx.fillRect(fx - 2, fy - 5, 4, 10);
+        else ctx.fillRect(fx - 5, fy - 2, 10, 4);
+      }
+    }
+
+    // Control panels / consoles with animated indicator LEDs
+    for (const panel of PANELS) {
+      ctx.fillStyle = "#172033";
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
+      ctx.strokeRect(panel.x, panel.y, panel.w, panel.h);
+
+      // Mini screen glow
+      ctx.fillStyle = panel.accent;
+      ctx.globalAlpha = 0.25 + 0.08 * Math.sin(time * 2.5 + panel.x);
+      ctx.fillRect(panel.x + 5, panel.y + 4, panel.w - 22, panel.h - 8);
+      ctx.globalAlpha = 1;
+
+      // Tiny blinking LED buttons
+      for (let b = 0; b < 3; b++) {
+        const on = Math.sin(time * (3 + b * 1.1) + panel.x + b) > 0.1;
+        ctx.fillStyle = on ? panel.accent : "#334155";
+        ctx.beginPath();
+        ctx.arc(panel.x + panel.w - 8, panel.y + 5 + b * 5, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Outer metallic hull walls
+    const hullGrad = ctx.createLinearGradient(STATION.x, STATION.y, STATION.x, STATION.y + STATION.h);
+    hullGrad.addColorStop(0, "#475569");
+    hullGrad.addColorStop(0.5, "#334155");
+    hullGrad.addColorStop(1, "#1e293b");
+    ctx.strokeStyle = hullGrad;
     ctx.lineWidth = STATION.wall;
     ctx.strokeRect(
       STATION.x + STATION.wall / 2,
@@ -750,8 +888,8 @@
       STATION.w - STATION.wall,
       STATION.h - STATION.wall
     );
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.38)";
+    ctx.lineWidth = 1.5;
     ctx.strokeRect(
       STATION.x + STATION.wall,
       STATION.y + STATION.wall,
@@ -759,13 +897,108 @@
       STATION.h - STATION.wall * 2
     );
 
-    // Internal bulkheads
-    for (const wall of WALLS) {
-      ctx.fillStyle = "#1e293b";
-      ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+    // Space viewport windows recessed into outer hull walls
+    for (const win of WINDOWS) {
+      ctx.fillStyle = "rgba(7, 14, 28, 0.9)";
+      ctx.fillRect(win.x, win.y, win.w, win.h);
+
+      // Stars visible right through the glass
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(win.x, win.y, win.w, win.h);
+      ctx.clip();
+      const skyGrad = ctx.createLinearGradient(win.x, win.y, win.x + win.w, win.y + win.h);
+      skyGrad.addColorStop(0, "#020617");
+      skyGrad.addColorStop(0.6, "#08142c");
+      skyGrad.addColorStop(1, "#0f2547");
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(win.x, win.y, win.w, win.h);
+
+      // Mini stars inside viewport
+      ctx.fillStyle = "rgba(226, 232, 240, 0.85)";
+      for (let i = 0; i < 6; i++) {
+        const sx = win.x + ((win.x * 13 + i * 29) % Math.max(10, win.w - 6)) + 3;
+        const sy = win.y + ((win.y * 7 + i * 17) % Math.max(6, win.h - 4)) + 2;
+        ctx.fillRect(sx, sy, 1.5, 1.5);
+      }
+
+      // Diagonal glass reflection streak
+      ctx.fillStyle = "rgba(186, 230, 253, 0.22)";
+      ctx.beginPath();
+      ctx.moveTo(win.x + win.w * 0.22, win.y);
+      ctx.lineTo(win.x + win.w * 0.34, win.y);
+      ctx.lineTo(win.x + win.w * 0.2, win.y + win.h);
+      ctx.lineTo(win.x + win.w * 0.08, win.y + win.h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Viewport frame
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.55)";
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
+      ctx.strokeRect(win.x, win.y, win.w, win.h);
+    }
+
+    // Internal metallic bulkheads with bevels and rivets
+    for (const wall of WALLS) {
+      const wGrad = ctx.createLinearGradient(wall.x, wall.y, wall.x, wall.y + wall.h);
+      wGrad.addColorStop(0, "#475569");
+      wGrad.addColorStop(0.45, "#283548");
+      wGrad.addColorStop(1, "#1e293b");
+      ctx.fillStyle = wGrad;
+      ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+
+      // Top/left specular highlight
+      ctx.strokeStyle = "rgba(203, 213, 225, 0.38)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(wall.x + 0.5, wall.y + wall.h - 0.5);
+      ctx.lineTo(wall.x + 0.5, wall.y + 0.5);
+      ctx.lineTo(wall.x + wall.w - 0.5, wall.y + 0.5);
+      ctx.stroke();
+
+      // Bottom/right shadow edge
+      ctx.strokeStyle = "rgba(2, 6, 23, 0.65)";
+      ctx.beginPath();
+      ctx.moveTo(wall.x + wall.w - 0.5, wall.y + 0.5);
+      ctx.lineTo(wall.x + wall.w - 0.5, wall.y + wall.h - 0.5);
+      ctx.lineTo(wall.x + 0.5, wall.y + wall.h - 0.5);
+      ctx.stroke();
+
+      // Corner rivets
+      ctx.fillStyle = "rgba(148, 163, 184, 0.55)";
+      const rOff = 3.5;
+      const rivets = [
+        [wall.x + rOff, wall.y + rOff],
+        [wall.x + wall.w - rOff, wall.y + rOff],
+        [wall.x + rOff, wall.y + wall.h - rOff],
+        [wall.x + wall.w - rOff, wall.y + wall.h - rOff],
+      ];
+      for (const [rx, ry] of rivets) {
+        ctx.beginPath();
+        ctx.arc(rx, ry, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Emergency warning lights pulsing near doorways
+    const urgency = oxygen <= 35 ? 7.5 : 3.2;
+    const anyOpenLeak = leaks.some((l) => !l.sealed);
+    for (const wl of WARNING_LIGHTS) {
+      const pulse = anyOpenLeak ? 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(time * urgency + wl.phase), 2) : 0.15;
+      const color = oxygen <= 35 ? "244, 63, 94" : "245, 158, 11";
+      const glow = ctx.createRadialGradient(wl.x, wl.y, 1, wl.x, wl.y, 26);
+      glow.addColorStop(0, `rgba(${color}, ${(pulse * 0.55).toFixed(2)})`);
+      glow.addColorStop(1, `rgba(${color}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(wl.x, wl.y, 26, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(${color}, ${(0.45 + pulse * 0.55).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(wl.x, wl.y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Leaks
