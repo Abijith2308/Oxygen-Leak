@@ -14,6 +14,7 @@
   const leaksTextEl = document.getElementById("leaks-text");
   const scannerTextEl = document.getElementById("scanner-text");
   const sectorTextEl = document.getElementById("sector-text");
+  const timeTextEl = document.getElementById("time-text");
   const scoreTextEl = document.getElementById("score-text");
   const statusHintEl = document.getElementById("status-hint");
   const muteBtn = document.getElementById("mute-btn");
@@ -437,11 +438,19 @@
     return copy;
   }
 
+  function formatTime(sec) {
+    const total = Math.max(0, Math.floor(sec));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
   function setupSector(num) {
     sector = num;
     oxygen = num === 1 ? 100 : 85;
     particles = [];
     shake = 0;
+    sectorTimer = 0;
     tutorialStep = num === 1 ? 0 : 3;
 
     player.x = START_POS.x;
@@ -568,11 +577,12 @@
 
   function triggerGameOver() {
     mode = "gameover";
+    const sealedCount = leaks.filter((l) => l.sealed).length;
     overlayEyebrow.textContent = "OXYGEN DEPLETED";
     overlayTitle.textContent = "MISSION FAILED";
     overlayDesc.innerHTML =
-      `Sector <strong>${sector}</strong> &middot; Final Score: <strong>${score}</strong><br />` +
-      `All remaining leaks overwhelmed the life support system.`;
+      `Level <strong>${sector}</strong> &middot; Leaks Sealed: <strong>${sealedCount} / ${leaks.length}</strong> &middot; Time: <strong>${formatTime(sectorTimer)}</strong><br />` +
+      `Final Score: <strong>${score}</strong>. Oxygen ran out before all leaks were sealed.`;
     startBtn.textContent = "TRY AGAIN";
     overlayEl.classList.remove("hidden");
     statusHintEl.textContent = "Press R or click Try Again";
@@ -588,7 +598,7 @@
     overlayEyebrow.textContent = `LEVEL ${sector} COMPLETE — LEVEL ${sector + 1} UNLOCKED`;
     overlayTitle.textContent = "ALL LEAKS SEALED!";
     overlayDesc.innerHTML =
-      `Oxygen Remaining: <strong>${o2Pct}%</strong> (Bonus: <strong>+${o2Bonus}</strong>)<br />` +
+      `Oxygen Remaining: <strong>${o2Pct}%</strong> &middot; Time: <strong>${formatTime(sectorTimer)}</strong> (Bonus: <strong>+${o2Bonus}</strong>)<br />` +
       `Total Score: <strong>${score}</strong>. Ready for Level ${sector + 1}?`;
     startBtn.textContent = `PLAY LEVEL ${sector + 1}`;
     overlayEl.classList.remove("hidden");
@@ -682,6 +692,7 @@
       scannerTextEl.style.color = sigPct >= 75 ? "#fb7185" : sigPct >= 40 ? "#fbbf24" : "#38bdf8";
     }
     sectorTextEl.textContent = String(sector);
+    if (timeTextEl) timeTextEl.textContent = formatTime(sectorTimer);
     scoreTextEl.textContent = String(score);
   }
 
