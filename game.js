@@ -548,18 +548,19 @@
 
   function triggerSectorClear() {
     mode = "sector_clear";
-    const o2Bonus = Math.round(oxygen * 10);
+    const o2Pct = Math.round(oxygen);
+    const o2Bonus = o2Pct * 10;
     score += o2Bonus;
     playSectorClear();
     updateHUD();
-    overlayEyebrow.textContent = `SECTOR ${sector} SECURED`;
-    overlayTitle.textContent = "ALL LEAKS SEALED";
+    overlayEyebrow.textContent = `LEVEL ${sector} COMPLETE — LEVEL ${sector + 1} UNLOCKED`;
+    overlayTitle.textContent = "ALL LEAKS SEALED!";
     overlayDesc.innerHTML =
-      `Remaining O2 Bonus: <strong>+${o2Bonus}</strong><br />` +
-      `Total Score: <strong>${score}</strong>. Ready for Sector ${sector + 1}?`;
-    startBtn.textContent = `ENTER SECTOR ${sector + 1}`;
+      `Oxygen Remaining: <strong>${o2Pct}%</strong> (Bonus: <strong>+${o2Bonus}</strong>)<br />` +
+      `Total Score: <strong>${score}</strong>. Ready for Level ${sector + 1}?`;
+    startBtn.textContent = `PLAY LEVEL ${sector + 1}`;
     overlayEl.classList.remove("hidden");
-    statusHintEl.textContent = `Sector ${sector} cleared!`;
+    statusHintEl.textContent = `Level ${sector + 1} unlocked!`;
   }
 
   function spawnParticle(x, y, vx, vy, life, size, color) {
