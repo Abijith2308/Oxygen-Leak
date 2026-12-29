@@ -450,7 +450,7 @@
         state: "active", // "active" | "sealed"
         sealed: false,
         progress: 0,
-        sealTime: 1.35 + Math.min(0.65, (sector - 1) * 0.1),
+        sealTime: 0.85 + Math.min(0.45, (sector - 1) * 0.08),
         pulse: Math.random() * Math.PI * 2,
       };
     });
@@ -733,8 +733,8 @@
       if (panel.cooldown > 0) panel.cooldown = Math.max(0, panel.cooldown - dt);
     }
 
-    // Leaks hiss & sealing logic (keyboard E/SPACE or clicking/holding a nearby leak)
-    const clickingNearLeak = pointer.down && leaks.some((l) => !l.sealed && Math.hypot(pointer.x - l.x, pointer.y - l.y) <= 34);
+    // Leaks hiss & sealing logic (tap/click once to auto-repair while within reach)
+    const clickingNearLeak = pointer.down && leaks.some((l) => !l.sealed && Math.hypot(pointer.x - l.x, pointer.y - l.y) <= 42);
     const wantsSeal = keys.has("Space") || keys.has("KeyE") || clickingNearLeak;
 
     if (keys.has("KeyE") || keys.has("Space")) {
@@ -799,8 +799,9 @@
       scannerPulse = 0;
     }
 
-    if (nearestLeak && nearestDist <= 56) {
-      if (wantsSeal) {
+    if (nearestLeak && nearestDist <= 72) {
+      if (wantsSeal || nearestLeak.autoSealing) {
+        nearestLeak.autoSealing = true;
         player.sealing = true;
         player.sealTarget = nearestLeak;
         player.angle = Math.atan2(nearestLeak.y - player.y, nearestLeak.x - player.x);
