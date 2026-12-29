@@ -24,42 +24,95 @@
 
   // Station bounds (single-screen hull interior)
   const STATION = {
-    x: 68,
-    y: 44,
-    w: W - 136,
-    h: H - 88,
+    x: 44,
+    y: 36,
+    w: W - 88,
+    h: H - 72,
     wall: 14,
   };
 
-  // Internal bulkheads creating rooms with wide doorways
-  const WALLS = [
-    // Left vertical divider
-    { x: 340, y: 58, w: 14, h: 155 },
-    { x: 340, y: 318, w: 14, h: 204 },
-    // Right vertical divider
-    { x: 606, y: 58, w: 14, h: 204 },
-    { x: 606, y: 367, w: 14, h: 155 },
-    // Center horizontal divider
-    { x: 354, y: 282, w: 96, h: 14 },
-    { x: 510, y: 282, w: 96, h: 14 },
+  // Astronaut starting point (Airlock Spawn Pad in the central hub)
+  const START_POS = {
+    x: W / 2,
+    y: H / 2,
+  };
+
+  // Connected rooms & corridor labels
+  const ROOMS = [
+    { name: "MEDBAY", x: 58, y: 50, w: 256, h: 196, tint: "rgba(52, 211, 153, 0.04)", labelX: 186, labelY: 82 },
+    { name: "COMMAND", x: 328, y: 50, w: 304, h: 162, tint: "rgba(56, 189, 248, 0.05)", labelX: 480, labelY: 82 },
+    { name: "COMMS", x: 646, y: 50, w: 256, h: 196, tint: "rgba(167, 139, 250, 0.04)", labelX: 774, labelY: 82 },
+    { name: "CARGO BAY", x: 58, y: 334, w: 256, h: 196, tint: "rgba(251, 191, 36, 0.04)", labelX: 186, labelY: 504 },
+    { name: "REACTOR", x: 328, y: 368, w: 304, h: 162, tint: "rgba(244, 63, 94, 0.05)", labelX: 480, labelY: 504 },
+    { name: "ENGINE ROOM", x: 646, y: 334, w: 256, h: 196, tint: "rgba(251, 146, 60, 0.04)", labelX: 774, labelY: 504 },
   ];
 
-  // Candidate leak spots around walls & hull perimeter
+  // Corridor floor strips connecting all rooms to the central Airlock Hub
+  const CORRIDORS = [
+    // Main horizontal spine corridor
+    { x: 186, y: 246, w: 588, h: 88 },
+    // North vertical connector (Hub <-> Command)
+    { x: 432, y: 212, w: 96, h: 78 },
+    // South vertical connector (Hub <-> Reactor)
+    { x: 432, y: 290, w: 96, h: 78 },
+  ];
+
+  // Internal bulkheads & corridor walls creating connected rooms with wide doorways
+  const WALLS = [
+    // Left column outer corridor walls (Medbay & Cargo Bay)
+    { x: 58, y: 246, w: 96, h: 14 },
+    { x: 234, y: 246, w: 94, h: 14 },
+    { x: 58, y: 320, w: 96, h: 14 },
+    { x: 234, y: 320, w: 94, h: 14 },
+
+    // Right column outer corridor walls (Comms & Engine Room)
+    { x: 632, y: 246, w: 94, h: 14 },
+    { x: 806, y: 246, w: 96, h: 14 },
+    { x: 632, y: 320, w: 94, h: 14 },
+    { x: 806, y: 320, w: 96, h: 14 },
+
+    // Left vertical dividers (separating Medbay/Cargo from Command/Reactor)
+    { x: 314, y: 50, w: 14, h: 196 },
+    { x: 314, y: 334, w: 14, h: 196 },
+
+    // Right vertical dividers (separating Comms/Engine from Command/Reactor)
+    { x: 632, y: 50, w: 14, h: 196 },
+    { x: 632, y: 334, w: 14, h: 196 },
+
+    // Command south wall (with doorway into central hub)
+    { x: 328, y: 212, w: 104, h: 14 },
+    { x: 528, y: 212, w: 104, h: 14 },
+
+    // Reactor north wall (with doorway into central hub)
+    { x: 328, y: 354, w: 104, h: 14 },
+    { x: 528, y: 354, w: 104, h: 14 },
+  ];
+
+  // Candidate leak spots inside connected rooms & corridors (clear of all walls)
   const LEAK_CANDIDATES = [
-    { x: 108, y: 84, nx: 1, ny: 1 },
-    { x: 240, y: 66, nx: 0, ny: 1 },
-    { x: 90, y: 290, nx: 1, ny: 0 },
-    { x: 112, y: 492, nx: 1, ny: -1 },
-    { x: 258, y: 512, nx: 0, ny: -1 },
-    { x: 480, y: 66, nx: 0, ny: 1 },
-    { x: 480, y: 512, nx: 0, ny: -1 },
-    { x: 372, y: 142, nx: 1, ny: 0 },
-    { x: 588, y: 430, nx: -1, ny: 0 },
-    { x: 720, y: 66, nx: 0, ny: 1 },
-    { x: 852, y: 92, nx: -1, ny: 1 },
-    { x: 868, y: 290, nx: -1, ny: 0 },
-    { x: 850, y: 488, nx: -1, ny: -1 },
-    { x: 702, y: 512, nx: 0, ny: -1 },
+    // Medbay
+    { x: 94, y: 86, nx: 1, ny: 1 },
+    { x: 274, y: 86, nx: -1, ny: 1 },
+    { x: 88, y: 196, nx: 1, ny: 0 },
+    // Command
+    { x: 374, y: 76, nx: 0, ny: 1 },
+    { x: 586, y: 76, nx: 0, ny: 1 },
+    { x: 480, y: 132, nx: 0, ny: 1 },
+    // Comms
+    { x: 684, y: 86, nx: 1, ny: 1 },
+    { x: 866, y: 86, nx: -1, ny: 1 },
+    { x: 872, y: 196, nx: -1, ny: 0 },
+    // Cargo Bay
+    { x: 94, y: 494, nx: 1, ny: -1 },
+    { x: 274, y: 494, nx: -1, ny: -1 },
+    { x: 88, y: 390, nx: 1, ny: 0 },
+    // Reactor
+    { x: 374, y: 504, nx: 0, ny: -1 },
+    { x: 586, y: 504, nx: 0, ny: -1 },
+    // Engine Room
+    { x: 684, y: 494, nx: 1, ny: -1 },
+    { x: 866, y: 494, nx: -1, ny: -1 },
+    { x: 872, y: 390, nx: -1, ny: 0 },
   ];
 
   // Audio synthesizer
@@ -201,11 +254,11 @@
     particles = [];
     shake = 0;
 
-    player.x = W / 2;
-    player.y = 210;
+    player.x = START_POS.x;
+    player.y = START_POS.y;
     player.vx = 0;
     player.vy = 0;
-    player.angle = Math.PI / 2;
+    player.angle = -Math.PI / 2;
     player.sealing = false;
     player.sealTarget = null;
 
@@ -615,12 +668,37 @@
       ctx.fill();
     }
 
-    // Station interior floor
-    ctx.fillStyle = "#0d1626";
+    // Station interior base floor
+    ctx.fillStyle = "#0b1322";
     ctx.fillRect(STATION.x, STATION.y, STATION.w, STATION.h);
 
+    // Subtle room color tints
+    for (const room of ROOMS) {
+      ctx.fillStyle = room.tint;
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+    }
+
+    // Corridor floor strips connecting all rooms
+    ctx.fillStyle = "rgba(30, 41, 59, 0.55)";
+    for (const c of CORRIDORS) {
+      ctx.fillRect(c.x, c.y, c.w, c.h);
+    }
+
+    // Corridor center guide lines
+    ctx.save();
+    ctx.setLineDash([10, 10]);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(STATION.x + 28, START_POS.y);
+    ctx.lineTo(STATION.x + STATION.w - 28, START_POS.y);
+    ctx.moveTo(START_POS.x, 212);
+    ctx.lineTo(START_POS.x, 368);
+    ctx.stroke();
+    ctx.restore();
+
     // Subtle deck grid
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.06)";
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.055)";
     ctx.lineWidth = 1;
     for (let gx = STATION.x + 40; gx < STATION.x + STATION.w; gx += 40) {
       ctx.beginPath();
@@ -635,14 +713,33 @@
       ctx.stroke();
     }
 
-    // Room labels
-    ctx.fillStyle = "rgba(148, 163, 184, 0.16)";
-    ctx.font = "700 13px 'Segoe UI', sans-serif";
+    // Astronaut starting point: Airlock Spawn Pad
+    ctx.save();
+    ctx.translate(START_POS.x, START_POS.y);
+    ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.5)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(125, 211, 252, 0.72)";
+    ctx.font = "700 9px 'Segoe UI', sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("BAY A", 204, 102);
-    ctx.fillText("COMMAND", 480, 102);
-    ctx.fillText("REACTOR", 480, 494);
-    ctx.fillText("BAY B", 748, 102);
+    ctx.fillText("START", 0, 44);
+    ctx.restore();
+
+    // Room labels
+    ctx.fillStyle = "rgba(148, 163, 184, 0.28)";
+    ctx.font = "700 12px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    for (const room of ROOMS) {
+      ctx.fillText(room.name, room.labelX, room.labelY);
+    }
 
     // Outer hull walls
     ctx.strokeStyle = "#334155";
