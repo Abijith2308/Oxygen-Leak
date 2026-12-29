@@ -145,31 +145,31 @@
     { x: 432, y: 354, w: 96, h: 14, orient: "h", open: true, openAmt: 1, label: "REACTOR" },
   ];
 
-  // Candidate leak spots inside connected rooms & corridors (clear of all walls)
+  // Candidate leak spots inside connected rooms (distinct locations, clear of all walls)
   const LEAK_CANDIDATES = [
     // Medbay
-    { x: 94, y: 86, nx: 1, ny: 1 },
-    { x: 274, y: 86, nx: -1, ny: 1 },
-    { x: 88, y: 196, nx: 1, ny: 0 },
+    { x: 94, y: 86, nx: 1, ny: 1, room: "Medbay" },
+    { x: 274, y: 86, nx: -1, ny: 1, room: "Medbay" },
+    { x: 88, y: 196, nx: 1, ny: 0, room: "Medbay" },
     // Command
-    { x: 374, y: 76, nx: 0, ny: 1 },
-    { x: 586, y: 76, nx: 0, ny: 1 },
-    { x: 480, y: 132, nx: 0, ny: 1 },
+    { x: 374, y: 76, nx: 0, ny: 1, room: "Command" },
+    { x: 586, y: 76, nx: 0, ny: 1, room: "Command" },
+    { x: 480, y: 132, nx: 0, ny: 1, room: "Command" },
     // Comms
-    { x: 684, y: 86, nx: 1, ny: 1 },
-    { x: 866, y: 86, nx: -1, ny: 1 },
-    { x: 872, y: 196, nx: -1, ny: 0 },
+    { x: 684, y: 86, nx: 1, ny: 1, room: "Comms" },
+    { x: 866, y: 86, nx: -1, ny: 1, room: "Comms" },
+    { x: 872, y: 196, nx: -1, ny: 0, room: "Comms" },
     // Cargo Bay
-    { x: 94, y: 494, nx: 1, ny: -1 },
-    { x: 274, y: 494, nx: -1, ny: -1 },
-    { x: 88, y: 390, nx: 1, ny: 0 },
+    { x: 94, y: 494, nx: 1, ny: -1, room: "Cargo Bay" },
+    { x: 274, y: 494, nx: -1, ny: -1, room: "Cargo Bay" },
+    { x: 88, y: 390, nx: 1, ny: 0, room: "Cargo Bay" },
     // Reactor
-    { x: 374, y: 504, nx: 0, ny: -1 },
-    { x: 586, y: 504, nx: 0, ny: -1 },
+    { x: 374, y: 504, nx: 0, ny: -1, room: "Reactor" },
+    { x: 586, y: 504, nx: 0, ny: -1, room: "Reactor" },
     // Engine Room
-    { x: 684, y: 494, nx: 1, ny: -1 },
-    { x: 866, y: 494, nx: -1, ny: -1 },
-    { x: 872, y: 390, nx: -1, ny: 0 },
+    { x: 684, y: 494, nx: 1, ny: -1, room: "Engine Room" },
+    { x: 866, y: 494, nx: -1, ny: -1, room: "Engine Room" },
+    { x: 872, y: 390, nx: -1, ny: 0, room: "Engine Room" },
   ];
 
   // Audio synthesizer
@@ -414,16 +414,33 @@
     player.sealing = false;
     player.sealTarget = null;
 
+    // Spread leaks across distinct rooms first
     const leakCount = Math.min(LEAK_CANDIDATES.length, 3 + sector);
-    const chosen = shuffle(LEAK_CANDIDATES).slice(0, leakCount);
+    const pool = shuffle(LEAK_CANDIDATES);
+    const chosen = [];
+    const usedRooms = new Set();
+    for (const c of pool) {
+      if (chosen.length >= leakCount) break;
+      if (!usedRooms.has(c.room)) {
+        chosen.push(c);
+        usedRooms.add(c.room);
+      }
+    }
+    for (const c of pool) {
+      if (chosen.length >= leakCount) break;
+      if (!chosen.includes(c)) chosen.push(c);
+    }
+
     leaks = chosen.map((c, idx) => {
       const len = Math.hypot(c.nx, c.ny) || 1;
       return {
         id: idx,
+        room: c.room,
         x: c.x,
         y: c.y,
         nx: c.nx / len,
         ny: c.ny / len,
+        state: "active", // "active" | "sealed"
         sealed: false,
         progress: 0,
         sealTime: 1.35 + Math.min(0.65, (sector - 1) * 0.1),
@@ -782,6 +799,7 @@
 
         if (nearestLeak.progress >= 1) {
           nearestLeak.sealed = true;
+          nearestLeak.state = "sealed";
           nearestLeak.progress = 1;
           score += 200;
           oxygen = Math.min(100, oxygen + 6);
