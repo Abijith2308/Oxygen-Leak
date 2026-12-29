@@ -138,12 +138,20 @@
     { x: 528, y: 354, w: 104, h: 14 },
   ];
 
-  // Interactive bulkhead doors (block astronaut when closed; press E/SPACE nearby to toggle)
+  // Interactive bulkhead doors (block astronaut when closed; controlled by switches or nearby click/E)
   const DOORS = [
     { x: 154, y: 246, w: 80, h: 14, orient: "h", open: false, openAmt: 0, label: "MEDBAY" },
     { x: 726, y: 246, w: 80, h: 14, orient: "h", open: false, openAmt: 0, label: "COMMS" },
     { x: 432, y: 212, w: 96, h: 14, orient: "h", open: true, openAmt: 1, label: "COMMAND" },
     { x: 432, y: 354, w: 96, h: 14, orient: "h", open: true, openAmt: 1, label: "REACTOR" },
+  ];
+
+  // Environment switches that open/close doors and show which door they control
+  const SWITCHES = [
+    { x: 356, y: 268, doorIndex: 0, label: "MEDBAY" },
+    { x: 604, y: 268, doorIndex: 1, label: "COMMS" },
+    { x: 356, y: 312, doorIndex: 2, label: "COMMAND" },
+    { x: 604, y: 312, doorIndex: 3, label: "REACTOR" },
   ];
 
   // Candidate leak spots inside connected rooms (distinct locations, clear of all walls)
@@ -276,16 +284,29 @@
       return;
     }
     if ((code === "KeyE" || code === "Space") && mode === "playing" && !keys.has(code)) {
-      // Toggle any nearby closed/open door if not right on top of a leak
-      const nearLeak = leaks.some((l) => !l.sealed && Math.hypot(player.x - l.x, player.y - l.y) <= 56);
+      // Toggle any nearby switch or door if not right on top of a leak
+      const nearLeak = leaks.some((l) => !l.sealed && Math.hypot(player.x - l.x, player.y - l.y) <= 72);
       if (!nearLeak) {
-        for (const door of DOORS) {
-          const cx = door.x + door.w / 2;
-          const cy = door.y + door.h / 2;
-          if (Math.hypot(player.x - cx, player.y - cy) <= 68) {
+        let toggled = false;
+        for (const sw of SWITCHES) {
+          if (Math.hypot(player.x - sw.x, player.y - sw.y) <= 64) {
+            const door = DOORS[sw.doorIndex];
             door.open = !door.open;
-            playTone(door.open ? 420 : 280, 0.09, "triangle", 0.06, door.open ? 560 : 200);
+            playTone(door.open ? 460 : 280, 0.09, "triangle", 0.06, door.open ? 620 : 200);
+            statusHintEl.textContent = `${sw.label} DOOR ${door.open ? "OPENED" : "LOCKED"}`;
+            toggled = true;
             break;
+          }
+        }
+        if (!toggled) {
+          for (const door of DOORS) {
+            const cx = door.x + door.w / 2;
+            const cy = door.y + door.h / 2;
+            if (Math.hypot(player.x - cx, player.y - cy) <= 68) {
+              door.open = !door.open;
+              playTone(door.open ? 420 : 280, 0.09, "triangle", 0.06, door.open ? 560 : 200);
+              break;
+            }
           }
         }
       }
@@ -355,6 +376,17 @@
                        p.y >= panel.y - 8 && p.y <= panel.y + panel.h + 8;
       if (hitPanel && Math.hypot(player.x - cx, player.y - cy) <= 72) {
         tryActivatePanel(panel);
+        return;
+      }
+    }
+
+    // Click on a nearby environment switch to toggle its linked door
+    for (const sw of SWITCHES) {
+      if (Math.hypot(p.x - sw.x, p.y - sw.y) <= 22 && Math.hypot(player.x - sw.x, player.y - sw.y) <= 72) {
+        const door = DOORS[sw.doorIndex];
+        door.open = !door.open;
+        playTone(door.open ? 460 : 280, 0.09, "triangle", 0.06, door.open ? 620 : 200);
+        statusHintEl.textContent = `${sw.label} DOOR ${door.open ? "OPENED" : "LOCKED"}`;
         return;
       }
     }
@@ -1270,6 +1302,43 @@
           ctx.fillText("E / SPACE", cx, cy - 15);
         }
       }
+    }
+
+    // Environment switches linked to doors (with conduit line + live state label)
+    for (const sw of SWITCHES) {
+      const door = DOORS[sw.doorIndex];
+      const dcx = door.x + door.w / 2;
+      const dcy = door.y + door.h / 2;
+
+      // Dashed conduit line showing which door this switch controls
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = door.open ? "rgba(52, 211, 153, 0.3)" : "rgba(244, 63, 94, 0.3)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(sw.x, sw.y);
+      ctx.lineTo(dcx, dcy);
+      ctx.stroke();
+      ctx.restore();
+
+      // Switch box
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = door.open ? "#34d399" : "#f43f5e";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(sw.x - 10, sw.y - 8, 20, 16);
+      ctx.strokeRect(sw.x - 10, sw.y - 8, 20, 16);
+
+      // Indicator LED
+      ctx.fillStyle = door.open ? "#34d399" : "#f43f5e";
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny state + target label
+      ctx.fillStyle = door.open ? "#a7f3d0" : "#fecdd3";
+      ctx.font = "700 8px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${sw.label} ${door.open ? "OPEN" : "LOCK"}`, sw.x, sw.y + 18);
     }
 
     // Emergency warning lights pulsing near doorways
