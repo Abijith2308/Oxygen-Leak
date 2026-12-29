@@ -10,6 +10,7 @@
   // UI elements
   const oxygenFillEl = document.getElementById("oxygen-fill");
   const oxygenTextEl = document.getElementById("oxygen-text");
+  const o2WarningEl = document.getElementById("o2-warning");
   const leaksTextEl = document.getElementById("leaks-text");
   const sectorTextEl = document.getElementById("sector-text");
   const scoreTextEl = document.getElementById("score-text");
@@ -533,8 +534,13 @@
     const pct = Math.max(0, Math.round(oxygen));
     oxygenTextEl.textContent = `${pct}%`;
     oxygenFillEl.style.width = `${Math.max(0, Math.min(100, oxygen))}%`;
-    oxygenFillEl.classList.toggle("warn", oxygen <= 50 && oxygen > 25);
-    oxygenFillEl.classList.toggle("danger", oxygen <= 25);
+    oxygenFillEl.classList.toggle("warn", oxygen <= 50 && oxygen > 30);
+    oxygenFillEl.classList.toggle("danger", oxygen <= 30);
+    if (o2WarningEl) {
+      const low = oxygen <= 30;
+      o2WarningEl.classList.toggle("hidden", !low);
+      o2WarningEl.textContent = oxygen <= 15 ? "CRITICAL!" : "LOW!";
+    }
 
     const sealedCount = leaks.filter((l) => l.sealed).length;
     leaksTextEl.textContent = `${sealedCount} / ${leaks.length}`;
@@ -1349,7 +1355,7 @@
     ctx.fill();
     ctx.restore();
 
-    // Low oxygen vignette
+    // Low oxygen vignette & flashing banner
     if (mode === "playing" && oxygen <= 30) {
       const intensity = ((30 - oxygen) / 30) * (0.28 + 0.12 * Math.sin(time * 7));
       const vig = ctx.createRadialGradient(W / 2, H / 2, 160, W / 2, H / 2, W * 0.6);
@@ -1357,6 +1363,20 @@
       vig.addColorStop(1, `rgba(244, 63, 94, ${intensity.toFixed(3)})`);
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, W, H);
+
+      const flash = 0.65 + 0.35 * Math.sin(time * 8);
+      ctx.save();
+      ctx.globalAlpha = flash;
+      ctx.fillStyle = "rgba(136, 19, 55, 0.88)";
+      ctx.fillRect(W / 2 - 110, 10, 220, 22);
+      ctx.strokeStyle = "#fb7185";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(W / 2 - 110, 10, 220, 22);
+      ctx.fillStyle = "#fff1f2";
+      ctx.font = "800 11px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(oxygen <= 15 ? "⚠ CRITICAL OXYGEN!" : "⚠ LOW OXYGEN WARNING", W / 2, 25);
+      ctx.restore();
     }
 
     ctx.restore();
