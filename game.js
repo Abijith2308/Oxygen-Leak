@@ -600,6 +600,44 @@
     particles.push({ x, y, vx, vy, life, maxLife: life, size, color });
   }
 
+  function segmentIntersectsRect(x1, y1, x2, y2, rect) {
+    const minX = rect.x;
+    const maxX = rect.x + rect.w;
+    const minY = rect.y;
+    const maxY = rect.y + rect.h;
+    let t0 = 0;
+    let t1 = 1;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const p = [-dx, dx, -dy, dy];
+    const q = [x1 - minX, maxX - x1, y1 - minY, maxY - y1];
+    for (let i = 0; i < 4; i++) {
+      if (p[i] === 0) {
+        if (q[i] < 0) return false;
+      } else {
+        const t = q[i] / p[i];
+        if (p[i] < 0) {
+          if (t > t1) return false;
+          if (t > t0) t0 = t;
+        } else {
+          if (t < t0) return false;
+          if (t < t1) t1 = t;
+        }
+      }
+    }
+    return t0 <= t1;
+  }
+
+  function hasLineOfSight(x1, y1, x2, y2) {
+    for (const wall of WALLS) {
+      if (segmentIntersectsRect(x1, y1, x2, y2, wall)) return false;
+    }
+    for (const door of DOORS) {
+      if (door.openAmt < 0.72 && segmentIntersectsRect(x1, y1, x2, y2, door)) return false;
+    }
+    return true;
+  }
+
   function resolveCircleRect(circle, rect) {
     const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.w));
     const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.h));
@@ -733,6 +771,11 @@
       resolveCircleRect(player, wall);
     }
 
+    // Solid control panels
+    for (const panel of PANELS) {
+      resolveCircleRect(player, panel);
+    }
+
     // Animate & collide with closed doors
     for (const door of DOORS) {
       const target = door.open ? 1 : 0;
@@ -759,6 +802,9 @@
 
       for (const wall of WALLS) {
         resolveCircleRect(d, wall);
+      }
+      for (const panel of PANELS) {
+        resolveCircleRect(d, panel);
       }
 
       // Debris hits player
@@ -881,7 +927,7 @@
       tutorialStep = 3;
     }
 
-    if (nearestLeak && nearestDist <= 72) {
+    if (nearestLeak && nearestDist <= 72 && hasLineOfSight(player.x, player.y, nearestLeak.x, nearestLeak.y)) {
       if (wantsSeal || nearestLeak.autoSealing) {
         nearestLeak.autoSealing = true;
         player.sealing = true;
@@ -1420,8 +1466,12 @@
           ctx.stroke();
         }
 
-        // Interaction prompt when astronaut is close enough to seal
-        if (mode === "playing" && Math.hypot(player.x - leak.x, player.y - leak.y) <= 62) {
+        // Interaction prompt when astronaut is close enough and has line of sight (not behind wall/closed door)
+        if (
+          mode === "playing" &&
+          Math.hypot(player.x - leak.x, player.y - leak.y) <= 72 &&
+          hasLineOfSight(player.x, player.y, leak.x, leak.y)
+        ) {
           const py = leak.y > 100 ? leak.y - 36 : leak.y + 24;
           ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
           ctx.fillRect(leak.x - 46, py, 92, 16);
