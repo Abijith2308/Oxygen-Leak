@@ -17,6 +17,7 @@
   const timeTextEl = document.getElementById("time-text");
   const scoreTextEl = document.getElementById("score-text");
   const statusHintEl = document.getElementById("status-hint");
+  const restartBtn = document.getElementById("restart-btn");
   const muteBtn = document.getElementById("mute-btn");
 
   const overlayEl = document.getElementById("overlay");
@@ -280,8 +281,8 @@
       toggleMute();
       return;
     }
-    if (code === "KeyR" && (mode === "gameover" || mode === "menu")) {
-      startGame();
+    if (code === "KeyR" && (mode === "playing" || mode === "gameover" || mode === "sector_clear")) {
+      restartCurrentLevel();
       return;
     }
     if ((code === "KeyE" || code === "Space") && mode === "playing" && !keys.has(code)) {
@@ -414,6 +415,20 @@
     toggleMute();
   });
 
+  if (restartBtn) {
+    restartBtn.addEventListener("click", () => {
+      ensureAudio();
+      restartCurrentLevel();
+    });
+  }
+
+  function restartCurrentLevel() {
+    setupSector(sector);
+    mode = "playing";
+    overlayEl.classList.add("hidden");
+    statusHintEl.textContent = `Level ${sector} restarted`;
+  }
+
   function toggleMute() {
     muted = !muted;
     muteBtn.textContent = muted ? "SFX OFF" : "SFX ON";
@@ -452,6 +467,9 @@
     shake = 0;
     sectorTimer = 0;
     tutorialStep = num === 1 ? 0 : 3;
+    for (const panel of PANELS) {
+      panel.cooldown = 0;
+    }
 
     player.x = START_POS.x;
     player.y = START_POS.y;
