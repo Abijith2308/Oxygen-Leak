@@ -939,11 +939,11 @@
       statusHintEl.textContent = `${openCount} breach${openCount === 1 ? "" : "es"} remaining`;
     }
 
-    // Drain oxygen based on open leaks (strict oxygen limit on Level 2+)
+    // Drain oxygen based on open leaks (tuned, winnable limit on Level 2+)
     const drainRate =
       sector === 1
         ? 0.9 + openCount * 0.62
-        : 1.45 + openCount * (0.95 + (sector - 2) * 0.14);
+        : 1.15 + openCount * (0.72 + (sector - 2) * 0.12);
     oxygen -= drainRate * dt;
 
     if (oxygen <= 25 && oxygen > 0) {
