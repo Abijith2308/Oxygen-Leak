@@ -407,7 +407,7 @@
 
   function setupSector(num) {
     sector = num;
-    oxygen = Math.min(100, 100);
+    oxygen = num === 1 ? 100 : 85;
     particles = [];
     shake = 0;
     tutorialStep = num === 1 ? 0 : 3;
@@ -907,8 +907,11 @@
       statusHintEl.textContent = `${openCount} breach${openCount === 1 ? "" : "es"} remaining`;
     }
 
-    // Drain oxygen based on open leaks
-    const drainRate = 0.9 + openCount * (0.62 + (sector - 1) * 0.08);
+    // Drain oxygen based on open leaks (strict oxygen limit on Level 2+)
+    const drainRate =
+      sector === 1
+        ? 0.9 + openCount * 0.62
+        : 1.45 + openCount * (0.95 + (sector - 2) * 0.14);
     oxygen -= drainRate * dt;
 
     if (oxygen <= 25 && oxygen > 0) {
