@@ -421,61 +421,96 @@
     scannerStrength = 0;
     scannerPulse = 0;
 
-    // Spread leaks across distinct rooms first
-    const leakCount = Math.min(LEAK_CANDIDATES.length, 3 + sector);
-    const pool = shuffle(LEAK_CANDIDATES);
-    const chosen = [];
-    const usedRooms = new Set();
-    for (const c of pool) {
-      if (chosen.length >= leakCount) break;
-      if (!usedRooms.has(c.room)) {
-        chosen.push(c);
-        usedRooms.add(c.room);
+    if (sector === 1) {
+      // Guided starter stage: all doors open, zero debris, simple 3-leak route
+      for (const door of DOORS) {
+        door.open = true;
+        door.openAmt = 1;
       }
-    }
-    for (const c of pool) {
-      if (chosen.length >= leakCount) break;
-      if (!chosen.includes(c)) chosen.push(c);
-    }
-
-    leaks = chosen.map((c, idx) => {
-      const len = Math.hypot(c.nx, c.ny) || 1;
-      return {
-        id: idx,
-        room: c.room,
-        x: c.x,
-        y: c.y,
-        nx: c.nx / len,
-        ny: c.ny / len,
-        state: "active", // "active" | "sealed"
-        sealed: false,
-        progress: 0,
-        sealTime: 0.85 + Math.min(0.45, (sector - 1) * 0.08),
-        pulse: Math.random() * Math.PI * 2,
-      };
-    });
-
-    // Drifting debris hazards increase per sector
-    const debrisCount = Math.min(7, 1 + sector);
-    debris = [];
-    for (let i = 0; i < debrisCount; i++) {
-      let dx, dy;
-      do {
-        dx = STATION.x + 80 + Math.random() * (STATION.w - 160);
-        dy = STATION.y + 80 + Math.random() * (STATION.h - 160);
-      } while (Math.hypot(dx - player.x, dy - player.y) < 130);
-
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 38 + Math.random() * 34 + sector * 7;
-      debris.push({
-        x: dx,
-        y: dy,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        r: 11 + Math.random() * 7,
-        rot: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 2.4,
+      const starterRoute = [
+        { x: 480, y: 132, nx: 0, ny: 1, room: "Command" },
+        { x: 274, y: 86, nx: -1, ny: 1, room: "Medbay" },
+        { x: 480, y: 492, nx: 0, ny: -1, room: "Reactor" },
+      ];
+      leaks = starterRoute.map((c, idx) => {
+        const len = Math.hypot(c.nx, c.ny) || 1;
+        return {
+          id: idx,
+          room: c.room,
+          x: c.x,
+          y: c.y,
+          nx: c.nx / len,
+          ny: c.ny / len,
+          state: "active",
+          sealed: false,
+          progress: 0,
+          sealTime: 0.85,
+          pulse: idx * 1.4,
+        };
       });
+      debris = [];
+    } else {
+      // Subsequent sectors: close side doors & spread leaks across distinct rooms
+      DOORS.forEach((door, i) => {
+        door.open = i >= 2;
+        door.openAmt = door.open ? 1 : 0;
+      });
+
+      const leakCount = Math.min(LEAK_CANDIDATES.length, 3 + sector);
+      const pool = shuffle(LEAK_CANDIDATES);
+      const chosen = [];
+      const usedRooms = new Set();
+      for (const c of pool) {
+        if (chosen.length >= leakCount) break;
+        if (!usedRooms.has(c.room)) {
+          chosen.push(c);
+          usedRooms.add(c.room);
+        }
+      }
+      for (const c of pool) {
+        if (chosen.length >= leakCount) break;
+        if (!chosen.includes(c)) chosen.push(c);
+      }
+
+      leaks = chosen.map((c, idx) => {
+        const len = Math.hypot(c.nx, c.ny) || 1;
+        return {
+          id: idx,
+          room: c.room,
+          x: c.x,
+          y: c.y,
+          nx: c.nx / len,
+          ny: c.ny / len,
+          state: "active", // "active" | "sealed"
+          sealed: false,
+          progress: 0,
+          sealTime: 0.85 + Math.min(0.45, (sector - 1) * 0.08),
+          pulse: Math.random() * Math.PI * 2,
+        };
+      });
+
+      // Drifting debris hazards increase per sector
+      const debrisCount = Math.min(7, 1 + sector);
+      debris = [];
+      for (let i = 0; i < debrisCount; i++) {
+        let dx, dy;
+        do {
+          dx = STATION.x + 80 + Math.random() * (STATION.w - 160);
+          dy = STATION.y + 80 + Math.random() * (STATION.h - 160);
+        } while (Math.hypot(dx - player.x, dy - player.y) < 130);
+
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 38 + Math.random() * 34 + sector * 7;
+        debris.push({
+          x: dx,
+          y: dy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          r: 11 + Math.random() * 7,
+          rot: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() - 0.5) * 2.4,
+        });
+      }
     }
 
     updateHUD();
