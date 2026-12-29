@@ -136,6 +136,14 @@
     { x: 528, y: 354, w: 104, h: 14 },
   ];
 
+  // Interactive bulkhead doors (block astronaut when closed; press E/SPACE nearby to toggle)
+  const DOORS = [
+    { x: 154, y: 246, w: 80, h: 14, orient: "h", open: false, openAmt: 0, label: "MEDBAY" },
+    { x: 726, y: 246, w: 80, h: 14, orient: "h", open: false, openAmt: 0, label: "COMMS" },
+    { x: 432, y: 212, w: 96, h: 14, orient: "h", open: true, openAmt: 1, label: "COMMAND" },
+    { x: 432, y: 354, w: 96, h: 14, orient: "h", open: true, openAmt: 1, label: "REACTOR" },
+  ];
+
   // Candidate leak spots inside connected rooms & corridors (clear of all walls)
   const LEAK_CANDIDATES = [
     // Medbay
@@ -260,6 +268,21 @@
     if (code === "KeyR" && (mode === "gameover" || mode === "menu")) {
       startGame();
       return;
+    }
+    if ((code === "KeyE" || code === "Space") && mode === "playing" && !keys.has(code)) {
+      // Toggle any nearby closed/open door if not right on top of a leak
+      const nearLeak = leaks.some((l) => !l.sealed && Math.hypot(player.x - l.x, player.y - l.y) <= 56);
+      if (!nearLeak) {
+        for (const door of DOORS) {
+          const cx = door.x + door.w / 2;
+          const cy = door.y + door.h / 2;
+          if (Math.hypot(player.x - cx, player.y - cy) <= 68) {
+            door.open = !door.open;
+            playTone(door.open ? 420 : 280, 0.09, "triangle", 0.06, door.open ? 560 : 200);
+            break;
+          }
+        }
+      }
     }
     keys.add(code);
   });
@@ -523,6 +546,15 @@
     // Internal bulkheads
     for (const wall of WALLS) {
       resolveCircleRect(player, wall);
+    }
+
+    // Animate & collide with closed doors
+    for (const door of DOORS) {
+      const target = door.open ? 1 : 0;
+      door.openAmt += (target - door.openAmt) * Math.min(1, dt * 8);
+      if (door.openAmt < 0.72) {
+        resolveCircleRect(player, door);
+      }
     }
 
     // Update debris
@@ -978,6 +1010,44 @@
         ctx.beginPath();
         ctx.arc(rx, ry, 1.2, 0, Math.PI * 2);
         ctx.fill();
+      }
+    }
+
+    // Interactive bulkhead doors (closed = solid red/amber barrier, open = retracted)
+    for (const door of DOORS) {
+      const halfW = (door.w / 2) * (1 - door.openAmt);
+      if (halfW > 2) {
+        // Left & right sliding blast door panels
+        ctx.fillStyle = "#334155";
+        ctx.fillRect(door.x, door.y + 1, halfW, door.h - 2);
+        ctx.fillRect(door.x + door.w - halfW, door.y + 1, halfW, door.h - 2);
+
+        // Glowing locked seam strip
+        ctx.fillStyle = door.open ? "#34d399" : "#f43f5e";
+        ctx.fillRect(door.x, door.y + door.h / 2 - 1.5, halfW, 3);
+        ctx.fillRect(door.x + door.w - halfW, door.y + door.h / 2 - 1.5, halfW, 3);
+
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(door.x, door.y + 1, halfW, door.h - 2);
+        ctx.strokeRect(door.x + door.w - halfW, door.y + 1, halfW, door.h - 2);
+      }
+
+      // Prompt badge when player is close to a closed door
+      if (mode === "playing" && !door.open) {
+        const cx = door.x + door.w / 2;
+        const cy = door.y + door.h / 2;
+        if (Math.hypot(player.x - cx, player.y - cy) <= 72) {
+          ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+          ctx.fillRect(cx - 34, cy - 26, 68, 16);
+          ctx.strokeStyle = "#f59e0b";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx - 34, cy - 26, 68, 16);
+          ctx.fillStyle = "#fde68a";
+          ctx.font = "700 9px 'Segoe UI', sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("E / SPACE", cx, cy - 15);
+        }
       }
     }
 
