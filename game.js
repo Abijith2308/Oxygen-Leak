@@ -247,6 +247,7 @@
   let scannerStrength = 0;
   let scannerNearest = null;
   let scannerPulse = 0;
+  let tutorialStep = 0; // 0=move, 1=scan close, 2=seal first, 3=remaining
 
   const player = {
     x: W / 2,
@@ -409,6 +410,7 @@
     oxygen = Math.min(100, 100);
     particles = [];
     shake = 0;
+    tutorialStep = num === 1 ? 0 : 3;
 
     player.x = START_POS.x;
     player.y = START_POS.y;
@@ -832,6 +834,18 @@
     } else {
       scannerStrength = 0;
       scannerPulse = 0;
+    }
+
+    // Advance guided on-screen instructions as player completes each action
+    const sealedCount = leaks.filter((l) => l.sealed).length;
+    if (tutorialStep === 0 && Math.hypot(player.x - START_POS.x, player.y - START_POS.y) > 38) {
+      tutorialStep = 1;
+    }
+    if (tutorialStep === 1 && nearestLeak && nearestDist <= 105) {
+      tutorialStep = 2;
+    }
+    if (tutorialStep === 2 && sealedCount >= 1) {
+      tutorialStep = 3;
     }
 
     if (nearestLeak && nearestDist <= 72) {
@@ -1474,6 +1488,35 @@
       ctx.font = "800 11px 'Segoe UI', sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(oxygen <= 15 ? "⚠ CRITICAL OXYGEN!" : "⚠ LOW OXYGEN WARNING", W / 2, 25);
+      ctx.restore();
+    }
+
+    // Short guided on-screen instruction pill (updates as player completes each action)
+    if (mode === "playing") {
+      const remaining = leaks.filter((l) => !l.sealed).length;
+      const guideText =
+        tutorialStep === 0
+          ? "STEP 1: Move with WASD / Arrows toward the scanner ring"
+          : tutorialStep === 1
+          ? "STEP 2: Follow the stronger SIGNAL to locate the leak"
+          : tutorialStep === 2
+          ? "STEP 3: Press E / SPACE or Click the leak to seal it"
+          : `Seal ${remaining} remaining leak${remaining === 1 ? "" : "s"} before O2 runs out`;
+
+      ctx.save();
+      const boxW = Math.min(460, ctx.measureText(guideText).width + 38);
+      ctx.font = "700 11px 'Segoe UI', sans-serif";
+      const tw = ctx.measureText(guideText).width + 32;
+      const bx = W / 2 - tw / 2;
+      const by = H - 30;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+      ctx.fillRect(bx, by, tw, 22);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.5)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, by, tw, 22);
+      ctx.fillStyle = "#e0f2fe";
+      ctx.textAlign = "center";
+      ctx.fillText(guideText, W / 2, by + 15);
       ctx.restore();
     }
 
