@@ -1,0 +1,844 @@
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("game-canvas");
+  const ctx = canvas.getContext("2d");
+
+  const W = canvas.width;
+  const H = canvas.height;
+
+  // UI elements
+  const oxygenFillEl = document.getElementById("oxygen-fill");
+  const oxygenTextEl = document.getElementById("oxygen-text");
+  const leaksTextEl = document.getElementById("leaks-text");
+  const sectorTextEl = document.getElementById("sector-text");
+  const scoreTextEl = document.getElementById("score-text");
+  const statusHintEl = document.getElementById("status-hint");
+  const muteBtn = document.getElementById("mute-btn");
+
+  const overlayEl = document.getElementById("overlay");
+  const overlayEyebrow = document.getElementById("overlay-eyebrow");
+  const overlayTitle = document.getElementById("overlay-title");
+  const overlayDesc = document.getElementById("overlay-desc");
+  const startBtn = document.getElementById("start-btn");
+
+  // Station bounds (single-screen hull interior)
+  const STATION = {
+    x: 68,
+    y: 44,
+    w: W - 136,
+    h: H - 88,
+    wall: 14,
+  };
+
+  // Internal bulkheads creating rooms with wide doorways
+  const WALLS = [
+    // Left vertical divider
+    { x: 340, y: 58, w: 14, h: 155 },
+    { x: 340, y: 318, w: 14, h: 204 },
+    // Right vertical divider
+    { x: 606, y: 58, w: 14, h: 204 },
+    { x: 606, y: 367, w: 14, h: 155 },
+    // Center horizontal divider
+    { x: 354, y: 282, w: 96, h: 14 },
+    { x: 510, y: 282, w: 96, h: 14 },
+  ];
+
+  // Candidate leak spots around walls & hull perimeter
+  const LEAK_CANDIDATES = [
+    { x: 108, y: 84, nx: 1, ny: 1 },
+    { x: 240, y: 66, nx: 0, ny: 1 },
+    { x: 90, y: 290, nx: 1, ny: 0 },
+    { x: 112, y: 492, nx: 1, ny: -1 },
+    { x: 258, y: 512, nx: 0, ny: -1 },
+    { x: 480, y: 66, nx: 0, ny: 1 },
+    { x: 480, y: 512, nx: 0, ny: -1 },
+    { x: 372, y: 142, nx: 1, ny: 0 },
+    { x: 588, y: 430, nx: -1, ny: 0 },
+    { x: 720, y: 66, nx: 0, ny: 1 },
+    { x: 852, y: 92, nx: -1, ny: 1 },
+    { x: 868, y: 290, nx: -1, ny: 0 },
+    { x: 850, y: 488, nx: -1, ny: -1 },
+    { x: 702, y: 512, nx: 0, ny: -1 },
+  ];
+
+  // Audio synthesizer
+  let audioCtx = null;
+  let muted = false;
+  let alarmCooldown = 0;
+
+  function ensureAudio() {
+    if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playTone(freq, duration, type = "sine", volume = 0.08, endFreq = null) {
+    if (muted || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+    }
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  function playSealChime() {
+    playTone(520, 0.12, "triangle", 0.09, 680);
+    setTimeout(() => playTone(780, 0.2, "sine", 0.08, 980), 90);
+  }
+
+  function playBump() {
+    playTone(140, 0.12, "sawtooth", 0.06, 65);
+  }
+
+  function playLowO2Beep() {
+    playTone(880, 0.09, "square", 0.03, 740);
+  }
+
+  function playSectorClear() {
+    [440, 554, 659, 880].forEach((f, i) => {
+      setTimeout(() => playTone(f, 0.18, "triangle", 0.08), i * 80);
+    });
+  }
+
+  // Stars background
+  const stars = Array.from({ length: 120 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: Math.random() * 1.6 + 0.4,
+    phase: Math.random() * Math.PI * 2,
+    speed: Math.random() * 1.8 + 0.6,
+  }));
+
+  // Game state
+  let mode = "menu"; // "menu" | "playing" | "gameover" | "sector_clear"
+  let sector = 1;
+  let score = 0;
+  let oxygen = 100;
+  let leaks = [];
+  let debris = [];
+  let particles = [];
+  let shake = 0;
+  let time = 0;
+  let sectorTimer = 0;
+
+  const player = {
+    x: W / 2,
+    y: H / 2,
+    vx: 0,
+    vy: 0,
+    r: 14,
+    angle: 0,
+    sealing: false,
+    sealTarget: null,
+  };
+
+  // Input
+  const keys = new Set();
+  window.addEventListener("keydown", (e) => {
+    const code = e.code;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+      e.preventDefault();
+    }
+    if (code === "KeyM") {
+      toggleMute();
+      return;
+    }
+    if (code === "KeyR" && (mode === "gameover" || mode === "menu")) {
+      startGame();
+      return;
+    }
+    keys.add(code);
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys.delete(e.code);
+  });
+
+  muteBtn.addEventListener("click", () => {
+    toggleMute();
+  });
+
+  function toggleMute() {
+    muted = !muted;
+    muteBtn.textContent = muted ? "SFX OFF" : "SFX ON";
+    muteBtn.classList.toggle("muted", muted);
+  }
+
+  startBtn.addEventListener("click", () => {
+    ensureAudio();
+    if (mode === "sector_clear") {
+      nextSector();
+    } else {
+      startGame();
+    }
+  });
+
+  function shuffle(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function setupSector(num) {
+    sector = num;
+    oxygen = Math.min(100, 100);
+    particles = [];
+    shake = 0;
+
+    player.x = W / 2;
+    player.y = 210;
+    player.vx = 0;
+    player.vy = 0;
+    player.angle = Math.PI / 2;
+    player.sealing = false;
+    player.sealTarget = null;
+
+    const leakCount = Math.min(LEAK_CANDIDATES.length, 3 + sector);
+    const chosen = shuffle(LEAK_CANDIDATES).slice(0, leakCount);
+    leaks = chosen.map((c, idx) => {
+      const len = Math.hypot(c.nx, c.ny) || 1;
+      return {
+        id: idx,
+        x: c.x,
+        y: c.y,
+        nx: c.nx / len,
+        ny: c.ny / len,
+        sealed: false,
+        progress: 0,
+        sealTime: 1.35 + Math.min(0.65, (sector - 1) * 0.1),
+        pulse: Math.random() * Math.PI * 2,
+      };
+    });
+
+    // Drifting debris hazards increase per sector
+    const debrisCount = Math.min(7, 1 + sector);
+    debris = [];
+    for (let i = 0; i < debrisCount; i++) {
+      let dx, dy;
+      do {
+        dx = STATION.x + 80 + Math.random() * (STATION.w - 160);
+        dy = STATION.y + 80 + Math.random() * (STATION.h - 160);
+      } while (Math.hypot(dx - player.x, dy - player.y) < 130);
+
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 38 + Math.random() * 34 + sector * 7;
+      debris.push({
+        x: dx,
+        y: dy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: 11 + Math.random() * 7,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 2.4,
+      });
+    }
+
+    updateHUD();
+  }
+
+  function startGame() {
+    ensureAudio();
+    score = 0;
+    setupSector(1);
+    mode = "playing";
+    overlayEl.classList.add("hidden");
+    statusHintEl.textContent = "Find & seal all breaches!";
+  }
+
+  function nextSector() {
+    setupSector(sector + 1);
+    mode = "playing";
+    overlayEl.classList.add("hidden");
+    statusHintEl.textContent = `Sector ${sector} — hull breaches active!`;
+  }
+
+  function triggerGameOver() {
+    mode = "gameover";
+    overlayEyebrow.textContent = "OXYGEN DEPLETED";
+    overlayTitle.textContent = "MISSION FAILED";
+    overlayDesc.innerHTML =
+      `Sector <strong>${sector}</strong> &middot; Final Score: <strong>${score}</strong><br />` +
+      `All remaining leaks overwhelmed the life support system.`;
+    startBtn.textContent = "TRY AGAIN";
+    overlayEl.classList.remove("hidden");
+    statusHintEl.textContent = "Press R or click Try Again";
+  }
+
+  function triggerSectorClear() {
+    mode = "sector_clear";
+    const o2Bonus = Math.round(oxygen * 10);
+    score += o2Bonus;
+    playSectorClear();
+    updateHUD();
+    overlayEyebrow.textContent = `SECTOR ${sector} SECURED`;
+    overlayTitle.textContent = "ALL LEAKS SEALED";
+    overlayDesc.innerHTML =
+      `Remaining O2 Bonus: <strong>+${o2Bonus}</strong><br />` +
+      `Total Score: <strong>${score}</strong>. Ready for Sector ${sector + 1}?`;
+    startBtn.textContent = `ENTER SECTOR ${sector + 1}`;
+    overlayEl.classList.remove("hidden");
+    statusHintEl.textContent = `Sector ${sector} cleared!`;
+  }
+
+  function spawnParticle(x, y, vx, vy, life, size, color) {
+    if (particles.length > 260) return;
+    particles.push({ x, y, vx, vy, life, maxLife: life, size, color });
+  }
+
+  function resolveCircleRect(circle, rect) {
+    const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.h));
+    const dx = circle.x - closestX;
+    const dy = circle.y - closestY;
+    const distSq = dx * dx + dy * dy;
+    if (distSq < circle.r * circle.r) {
+      const dist = Math.sqrt(distSq) || 0.001;
+      const overlap = circle.r - dist;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      circle.x += nx * overlap;
+      circle.y += ny * overlap;
+
+      const dot = circle.vx * nx + circle.vy * ny;
+      if (dot < 0) {
+        circle.vx -= 1.35 * dot * nx;
+        circle.vy -= 1.35 * dot * ny;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function updateHUD() {
+    const pct = Math.max(0, Math.round(oxygen));
+    oxygenTextEl.textContent = `${pct}%`;
+    oxygenFillEl.style.width = `${Math.max(0, Math.min(100, oxygen))}%`;
+    oxygenFillEl.classList.toggle("warn", oxygen <= 50 && oxygen > 25);
+    oxygenFillEl.classList.toggle("danger", oxygen <= 25);
+
+    const sealedCount = leaks.filter((l) => l.sealed).length;
+    leaksTextEl.textContent = `${sealedCount} / ${leaks.length}`;
+    sectorTextEl.textContent = String(sector);
+    scoreTextEl.textContent = String(score);
+  }
+
+  function update(dt) {
+    time += dt;
+    if (shake > 0) shake = Math.max(0, shake - dt * 18);
+
+    // Update particles even on menus
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+    }
+
+    if (mode !== "playing") return;
+
+    sectorTimer += dt;
+
+    // Movement input
+    let ix = 0;
+    let iy = 0;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) iy -= 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) iy += 1;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) ix -= 1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) ix += 1;
+
+    const len = Math.hypot(ix, iy);
+    if (len > 0) {
+      ix /= len;
+      iy /= len;
+      const thrust = 560;
+      player.vx += ix * thrust * dt;
+      player.vy += iy * thrust * dt;
+      player.angle = Math.atan2(iy, ix);
+
+      // Thruster exhaust puffs
+      if (Math.random() < 0.75) {
+        const px = player.x - ix * (player.r + 3);
+        const py = player.y - iy * (player.r + 3);
+        spawnParticle(
+          px + (Math.random() - 0.5) * 4,
+          py + (Math.random() - 0.5) * 4,
+          -ix * (70 + Math.random() * 50) + (Math.random() - 0.5) * 30,
+          -iy * (70 + Math.random() * 50) + (Math.random() - 0.5) * 30,
+          0.22 + Math.random() * 0.14,
+          2.5 + Math.random() * 2,
+          "rgba(125, 211, 252, 0.85)"
+        );
+      }
+    }
+
+    // Zero-G damping
+    const damp = Math.pow(0.08, dt);
+    player.vx *= damp;
+    player.vy *= damp;
+
+    // Max speed clamp
+    const speed = Math.hypot(player.vx, player.vy);
+    const maxSpeed = 240;
+    if (speed > maxSpeed) {
+      player.vx = (player.vx / speed) * maxSpeed;
+      player.vy = (player.vy / speed) * maxSpeed;
+    }
+
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    // Outer hull bounds
+    const minX = STATION.x + STATION.wall + player.r;
+    const maxX = STATION.x + STATION.w - STATION.wall - player.r;
+    const minY = STATION.y + STATION.wall + player.r;
+    const maxY = STATION.y + STATION.h - STATION.wall - player.r;
+    if (player.x < minX) { player.x = minX; player.vx = Math.abs(player.vx) * 0.4; }
+    if (player.x > maxX) { player.x = maxX; player.vx = -Math.abs(player.vx) * 0.4; }
+    if (player.y < minY) { player.y = minY; player.vy = Math.abs(player.vy) * 0.4; }
+    if (player.y > maxY) { player.y = maxY; player.vy = -Math.abs(player.vy) * 0.4; }
+
+    // Internal bulkheads
+    for (const wall of WALLS) {
+      resolveCircleRect(player, wall);
+    }
+
+    // Update debris
+    for (const d of debris) {
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.rot += d.rotSpeed * dt;
+
+      const dMinX = STATION.x + STATION.wall + d.r;
+      const dMaxX = STATION.x + STATION.w - STATION.wall - d.r;
+      const dMinY = STATION.y + STATION.wall + d.r;
+      const dMaxY = STATION.y + STATION.h - STATION.wall - d.r;
+      if (d.x < dMinX) { d.x = dMinX; d.vx = Math.abs(d.vx); }
+      if (d.x > dMaxX) { d.x = dMaxX; d.vx = -Math.abs(d.vx); }
+      if (d.y < dMinY) { d.y = dMinY; d.vy = Math.abs(d.vy); }
+      if (d.y > dMaxY) { d.y = dMaxY; d.vy = -Math.abs(d.vy); }
+
+      for (const wall of WALLS) {
+        resolveCircleRect(d, wall);
+      }
+
+      // Debris hits player
+      const dx = player.x - d.x;
+      const dy = player.y - d.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = player.r + d.r;
+      if (dist < minDist && dist > 0.001) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = minDist - dist;
+        player.x += nx * overlap * 0.65;
+        player.y += ny * overlap * 0.65;
+        d.x -= nx * overlap * 0.35;
+        d.y -= ny * overlap * 0.35;
+
+        player.vx += nx * 170;
+        player.vy += ny * 170;
+        d.vx -= nx * 90;
+        d.vy -= ny * 90;
+
+        oxygen = Math.max(0, oxygen - 4.5);
+        shake = 6;
+        playBump();
+        for (let s = 0; s < 8; s++) {
+          const a = Math.random() * Math.PI * 2;
+          spawnParticle(
+            d.x + nx * d.r,
+            d.y + ny * d.r,
+            Math.cos(a) * (40 + Math.random() * 80),
+            Math.sin(a) * (40 + Math.random() * 80),
+            0.35,
+            2.4,
+            "#fb7185"
+          );
+        }
+      }
+    }
+
+    // Leaks hiss & sealing logic
+    const wantsSeal = keys.has("Space") || keys.has("KeyE");
+    let openCount = 0;
+    let nearestLeak = null;
+    let nearestDist = Infinity;
+
+    for (const leak of leaks) {
+      if (leak.sealed) continue;
+      openCount++;
+      leak.pulse += dt * 5;
+
+      // Hissing oxygen particles venting out
+      if (Math.random() < 0.48) {
+        const spread = (Math.random() - 0.5) * 0.65;
+        const baseA = Math.atan2(leak.ny, leak.nx) + spread;
+        const spd = 55 + Math.random() * 85;
+        spawnParticle(
+          leak.x,
+          leak.y,
+          Math.cos(baseA) * spd,
+          Math.sin(baseA) * spd,
+          0.35 + Math.random() * 0.28,
+          2 + Math.random() * 2.2,
+          Math.random() < 0.4 ? "#f43f5e" : "#bae6fd"
+        );
+      }
+
+      const d = Math.hypot(player.x - leak.x, player.y - leak.y);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestLeak = leak;
+      }
+    }
+
+    player.sealing = false;
+    player.sealTarget = null;
+
+    if (nearestLeak && nearestDist <= 56) {
+      if (wantsSeal) {
+        player.sealing = true;
+        player.sealTarget = nearestLeak;
+        player.angle = Math.atan2(nearestLeak.y - player.y, nearestLeak.x - player.x);
+        nearestLeak.progress += dt / nearestLeak.sealTime;
+        statusHintEl.textContent = "Sealing hull breach...";
+
+        // Welding sparks
+        if (Math.random() < 0.85) {
+          const a = Math.random() * Math.PI * 2;
+          spawnParticle(
+            nearestLeak.x,
+            nearestLeak.y,
+            Math.cos(a) * (40 + Math.random() * 110),
+            Math.sin(a) * (40 + Math.random() * 110),
+            0.2 + Math.random() * 0.18,
+            2 + Math.random() * 1.5,
+            Math.random() < 0.5 ? "#fde047" : "#38bdf8"
+          );
+        }
+
+        if (nearestLeak.progress >= 1) {
+          nearestLeak.sealed = true;
+          nearestLeak.progress = 1;
+          score += 200;
+          oxygen = Math.min(100, oxygen + 6);
+          shake = 3.5;
+          playSealChime();
+          for (let k = 0; k < 16; k++) {
+            const a = (k / 16) * Math.PI * 2;
+            spawnParticle(
+              nearestLeak.x,
+              nearestLeak.y,
+              Math.cos(a) * (60 + Math.random() * 60),
+              Math.sin(a) * (60 + Math.random() * 60),
+              0.42,
+              3,
+              "#34d399"
+            );
+          }
+          openCount--;
+        }
+      } else {
+        nearestLeak.progress = Math.max(0, nearestLeak.progress - dt * 0.25);
+        statusHintEl.textContent = "Hold SPACE or E to seal!";
+      }
+    } else {
+      for (const leak of leaks) {
+        if (!leak.sealed && leak.progress > 0) {
+          leak.progress = Math.max(0, leak.progress - dt * 0.18);
+        }
+      }
+      statusHintEl.textContent = `${openCount} breach${openCount === 1 ? "" : "es"} remaining`;
+    }
+
+    // Drain oxygen based on open leaks
+    const drainRate = 0.9 + openCount * (0.62 + (sector - 1) * 0.08);
+    oxygen -= drainRate * dt;
+
+    if (oxygen <= 25 && oxygen > 0) {
+      alarmCooldown -= dt;
+      if (alarmCooldown <= 0) {
+        playLowO2Beep();
+        alarmCooldown = 0.85;
+      }
+    }
+
+    if (openCount === 0) {
+      triggerSectorClear();
+    } else if (oxygen <= 0) {
+      oxygen = 0;
+      triggerGameOver();
+    }
+
+    updateHUD();
+  }
+
+  function draw() {
+    ctx.save();
+
+    if (shake > 0) {
+      ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    }
+
+    // Deep space background
+    ctx.fillStyle = "#04070e";
+    ctx.fillRect(0, 0, W, H);
+
+    // Twinkling stars
+    for (const s of stars) {
+      const alpha = 0.35 + 0.5 * Math.sin(time * s.speed + s.phase);
+      ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Station interior floor
+    ctx.fillStyle = "#0d1626";
+    ctx.fillRect(STATION.x, STATION.y, STATION.w, STATION.h);
+
+    // Subtle deck grid
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.06)";
+    ctx.lineWidth = 1;
+    for (let gx = STATION.x + 40; gx < STATION.x + STATION.w; gx += 40) {
+      ctx.beginPath();
+      ctx.moveTo(gx, STATION.y);
+      ctx.lineTo(gx, STATION.y + STATION.h);
+      ctx.stroke();
+    }
+    for (let gy = STATION.y + 40; gy < STATION.y + STATION.h; gy += 40) {
+      ctx.beginPath();
+      ctx.moveTo(STATION.x, gy);
+      ctx.lineTo(STATION.x + STATION.w, gy);
+      ctx.stroke();
+    }
+
+    // Room labels
+    ctx.fillStyle = "rgba(148, 163, 184, 0.16)";
+    ctx.font = "700 13px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("BAY A", 204, 102);
+    ctx.fillText("COMMAND", 480, 102);
+    ctx.fillText("REACTOR", 480, 494);
+    ctx.fillText("BAY B", 748, 102);
+
+    // Outer hull walls
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = STATION.wall;
+    ctx.strokeRect(
+      STATION.x + STATION.wall / 2,
+      STATION.y + STATION.wall / 2,
+      STATION.w - STATION.wall,
+      STATION.h - STATION.wall
+    );
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(
+      STATION.x + STATION.wall,
+      STATION.y + STATION.wall,
+      STATION.w - STATION.wall * 2,
+      STATION.h - STATION.wall * 2
+    );
+
+    // Internal bulkheads
+    for (const wall of WALLS) {
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
+    }
+
+    // Leaks
+    for (const leak of leaks) {
+      if (leak.sealed) {
+        // Sealed green patch
+        ctx.fillStyle = "#064e3b";
+        ctx.strokeStyle = "#34d399";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(leak.x, leak.y, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = "#6ee7b7";
+        ctx.beginPath();
+        ctx.moveTo(leak.x - 4, leak.y);
+        ctx.lineTo(leak.x - 1, leak.y + 3);
+        ctx.lineTo(leak.x + 5, leak.y - 3);
+        ctx.stroke();
+      } else {
+        const pulse = 18 + Math.sin(leak.pulse) * 6;
+        const grad = ctx.createRadialGradient(leak.x, leak.y, 2, leak.x, leak.y, pulse * 1.4);
+        grad.addColorStop(0, "rgba(244, 63, 94, 0.65)");
+        grad.addColorStop(1, "rgba(244, 63, 94, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(leak.x, leak.y, pulse * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pulsing beacon ring
+        ctx.strokeStyle = "rgba(251, 113, 133, 0.7)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(leak.x, leak.y, pulse, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Breach core
+        ctx.fillStyle = "#f43f5e";
+        ctx.beginPath();
+        ctx.arc(leak.x, leak.y, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fff1f2";
+        ctx.beginPath();
+        ctx.arc(leak.x, leak.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Seal progress arc
+        if (leak.progress > 0) {
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(
+            leak.x,
+            leak.y,
+            24,
+            -Math.PI / 2,
+            -Math.PI / 2 + Math.PI * 2 * leak.progress
+          );
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Drifting debris
+    for (const d of debris) {
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.rotate(d.rot);
+      ctx.fillStyle = "#475569";
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const rad = d.r * (i % 2 === 0 ? 1 : 0.72);
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Welding beam
+    if (player.sealing && player.sealTarget) {
+      ctx.strokeStyle = Math.random() < 0.5 ? "#fde047" : "#38bdf8";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(player.x, player.y);
+      ctx.lineTo(player.sealTarget.x, player.sealTarget.y);
+      ctx.stroke();
+    }
+
+    // Particles
+    for (const p of particles) {
+      const a = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Astronaut
+    ctx.save();
+    ctx.translate(player.x, player.y);
+
+    // Subtle proximity pointers to open leaks
+    if (mode === "playing") {
+      for (const leak of leaks) {
+        if (leak.sealed) continue;
+        const dx = leak.x - player.x;
+        const dy = leak.y - player.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 95) {
+          const a = Math.atan2(dy, dx);
+          const px = Math.cos(a) * 28;
+          const py = Math.sin(a) * 28;
+          ctx.fillStyle = "rgba(244, 63, 94, 0.75)";
+          ctx.beginPath();
+          ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    ctx.rotate(player.angle);
+    // Backpack
+    ctx.fillStyle = "#64748b";
+    ctx.fillRect(-15, -8, 7, 16);
+    // Suit body
+    ctx.fillStyle = "#e2e8f0";
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, player.r - 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Visor
+    ctx.fillStyle = "#0ea5e9";
+    ctx.beginPath();
+    ctx.arc(5, 0, 6.5, -Math.PI * 0.45, Math.PI * 0.45);
+    ctx.fill();
+    ctx.restore();
+
+    // Low oxygen vignette
+    if (mode === "playing" && oxygen <= 30) {
+      const intensity = ((30 - oxygen) / 30) * (0.28 + 0.12 * Math.sin(time * 7));
+      const vig = ctx.createRadialGradient(W / 2, H / 2, 160, W / 2, H / 2, W * 0.6);
+      vig.addColorStop(0, "rgba(244, 63, 94, 0)");
+      vig.addColorStop(1, `rgba(244, 63, 94, ${intensity.toFixed(3)})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    ctx.restore();
+  }
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // Initial background setup
+  setupSector(1);
+  requestAnimationFrame(loop);
+})();

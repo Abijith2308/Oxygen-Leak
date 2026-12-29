@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OxygenLeak</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="game-shell">
+    <header class="hud-bar">
+      <div class="hud-brand">
+        <span class="brand-dot"></span>
+        <h1>OXYGEN<span>LEAK</span></h1>
+      </div>
+
+      <div class="hud-oxygen">
+        <div class="hud-label-row">
+          <span>OXYGEN</span>
+          <span id="oxygen-text">100%</span>
+        </div>
+        <div class="oxygen-track">
+          <div id="oxygen-fill" class="oxygen-fill"></div>
+        </div>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-pill">
+          <span class="stat-label">LEAKS</span>
+          <span id="leaks-text" class="stat-value">0 / 0</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">SECTOR</span>
+          <span id="sector-text" class="stat-value">1</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">SCORE</span>
+          <span id="score-text" class="stat-value">0</span>
+        </div>
+        <button id="mute-btn" class="icon-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle Sound">
+          SFX ON
+        </button>
+      </div>
+    </header>
+
+    <main class="canvas-wrap">
+      <canvas id="game-canvas" width="960" height="580"></canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <p class="overlay-eyebrow" id="overlay-eyebrow">EMERGENCY PROTOCOL</p>
+          <h2 id="overlay-title">OXYGENLEAK</h2>
+          <p id="overlay-desc" class="overlay-desc">
+            Multiple hull breaches detected across the station.<br />
+            Locate and seal every leak before oxygen reaches zero.
+          </p>
+          <div class="controls-grid">
+            <div class="control-item"><kbd>WASD</kbd> / <kbd>ARROWS</kbd><span>Thrust</span></div>
+            <div class="control-item"><kbd>SPACE</kbd> / <kbd>E</kbd><span>Seal Leak</span></div>
+            <div class="control-item"><kbd>M</kbd><span>Sound</span></div>
+          </div>
+          <button id="start-btn" class="primary-btn" type="button">LAUNCH MISSION</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="footer-bar">
+      <span>Move close to a glowing breach and hold <strong>SPACE</strong> or <strong>E</strong> to weld it shut.</span>
+      <span id="status-hint">Ready</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
