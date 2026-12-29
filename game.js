@@ -57,14 +57,14 @@
     { x1: 626, y1: 372, x2: 626, y2: 512, color: "#f43f5e" },
   ];
 
-  // Control panels / consoles inside rooms (decorative deck fixtures)
+  // Control panels / consoles inside rooms (interactive O2 purge / diagnostics)
   const PANELS = [
-    { x: 142, y: 60, w: 72, h: 20, accent: "#34d399" },   // Medbay
-    { x: 400, y: 60, w: 160, h: 22, accent: "#38bdf8" },  // Command main console
-    { x: 740, y: 60, w: 76, h: 20, accent: "#a78bfa" },   // Comms
-    { x: 138, y: 500, w: 80, h: 20, accent: "#fbbf24" },  // Cargo Bay
-    { x: 416, y: 498, w: 128, h: 22, accent: "#f43f5e" }, // Reactor
-    { x: 738, y: 500, w: 84, h: 20, accent: "#fb923c" },  // Engine Room
+    { x: 142, y: 60, w: 72, h: 20, accent: "#34d399", label: "MED O2", cooldown: 0 },
+    { x: 400, y: 60, w: 160, h: 22, accent: "#38bdf8", label: "CMD O2", cooldown: 0 },
+    { x: 740, y: 60, w: 76, h: 20, accent: "#a78bfa", label: "COMMS", cooldown: 0 },
+    { x: 138, y: 500, w: 80, h: 20, accent: "#fbbf24", label: "CARGO", cooldown: 0 },
+    { x: 416, y: 498, w: 128, h: 22, accent: "#f43f5e", label: "REACTOR", cooldown: 0 },
+    { x: 738, y: 500, w: 84, h: 20, accent: "#fb923c", label: "ENGINE", cooldown: 0 },
   ];
 
   // Emergency warning lights mounted near doorways & hubs
@@ -289,6 +289,86 @@
 
   window.addEventListener("keyup", (e) => {
     keys.delete(e.code);
+  });
+
+  // Mouse pointer tracking for clicking leaks & nearby control panels
+  const pointer = { x: 0, y: 0, down: false };
+
+  function toCanvasCoords(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * W,
+      y: ((e.clientY - rect.top) / rect.height) * H,
+    };
+  }
+
+  function tryActivatePanel(panel) {
+    if (panel.cooldown > 0) return false;
+    panel.cooldown = 14;
+    oxygen = Math.min(100, oxygen + 12);
+    score += 100;
+    playTone(580, 0.14, "sine", 0.08, 880);
+    const cx = panel.x + panel.w / 2;
+    const cy = panel.y + panel.h / 2;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      spawnParticle(
+        cx,
+        cy,
+        Math.cos(a) * (40 + Math.random() * 45),
+        Math.sin(a) * (40 + Math.random() * 45),
+        0.38,
+        2.6,
+        "#34d399"
+      );
+    }
+    statusHintEl.textContent = `${panel.label} +12% O2 reserve!`;
+    return true;
+  }
+
+  canvas.addEventListener("pointermove", (e) => {
+    const p = toCanvasCoords(e);
+    pointer.x = p.x;
+    pointer.y = p.y;
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    ensureAudio();
+    const p = toCanvasCoords(e);
+    pointer.x = p.x;
+    pointer.y = p.y;
+    pointer.down = true;
+
+    if (mode !== "playing") return;
+
+    // Click on a nearby control panel to trigger O2 reserve boost
+    for (const panel of PANELS) {
+      const cx = panel.x + panel.w / 2;
+      const cy = panel.y + panel.h / 2;
+      const hitPanel = p.x >= panel.x - 8 && p.x <= panel.x + panel.w + 8 &&
+                       p.y >= panel.y - 8 && p.y <= panel.y + panel.h + 8;
+      if (hitPanel && Math.hypot(player.x - cx, player.y - cy) <= 72) {
+        tryActivatePanel(panel);
+        return;
+      }
+    }
+
+    // Click on a nearby door to toggle it
+    for (const door of DOORS) {
+      const cx = door.x + door.w / 2;
+      const cy = door.y + door.h / 2;
+      const hitDoor = p.x >= door.x - 6 && p.x <= door.x + door.w + 6 &&
+                      p.y >= door.y - 10 && p.y <= door.y + door.h + 10;
+      if (hitDoor && Math.hypot(player.x - cx, player.y - cy) <= 78) {
+        door.open = !door.open;
+        playTone(door.open ? 420 : 280, 0.09, "triangle", 0.06, door.open ? 560 : 200);
+        return;
+      }
+    }
+  });
+
+  window.addEventListener("pointerup", () => {
+    pointer.down = false;
   });
 
   muteBtn.addEventListener("click", () => {
@@ -613,8 +693,28 @@
       }
     }
 
-    // Leaks hiss & sealing logic
-    const wantsSeal = keys.has("Space") || keys.has("KeyE");
+    // Update control panel cooldowns & allow E/SPACE activation when close
+    for (const panel of PANELS) {
+      if (panel.cooldown > 0) panel.cooldown = Math.max(0, panel.cooldown - dt);
+    }
+
+    // Leaks hiss & sealing logic (keyboard E/SPACE or clicking/holding a nearby leak)
+    const clickingNearLeak = pointer.down && leaks.some((l) => !l.sealed && Math.hypot(pointer.x - l.x, pointer.y - l.y) <= 34);
+    const wantsSeal = keys.has("Space") || keys.has("KeyE") || clickingNearLeak;
+
+    if (keys.has("KeyE") || keys.has("Space")) {
+      const nearLeakForPanel = leaks.some((l) => !l.sealed && Math.hypot(player.x - l.x, player.y - l.y) <= 62);
+      if (!nearLeakForPanel) {
+        for (const panel of PANELS) {
+          const cx = panel.x + panel.w / 2;
+          const cy = panel.y + panel.h / 2;
+          if (panel.cooldown <= 0 && Math.hypot(player.x - cx, player.y - cy) <= 68) {
+            tryActivatePanel(panel);
+            break;
+          }
+        }
+      }
+    }
     let openCount = 0;
     let nearestLeak = null;
     let nearestDist = Infinity;
@@ -899,11 +999,30 @@
 
       // Tiny blinking LED buttons
       for (let b = 0; b < 3; b++) {
-        const on = Math.sin(time * (3 + b * 1.1) + panel.x + b) > 0.1;
+        const on = panel.cooldown <= 0 && Math.sin(time * (3 + b * 1.1) + panel.x + b) > 0.1;
         ctx.fillStyle = on ? panel.accent : "#334155";
         ctx.beginPath();
         ctx.arc(panel.x + panel.w - 8, panel.y + 5 + b * 5, 1.7, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      // Interaction prompt when astronaut is close enough to control panel
+      if (mode === "playing") {
+        const cx = panel.x + panel.w / 2;
+        const cy = panel.y + panel.h / 2;
+        if (Math.hypot(player.x - cx, player.y - cy) <= 72) {
+          const promptY = panel.y > H / 2 ? panel.y - 22 : panel.y + panel.h + 8;
+          const text = panel.cooldown > 0 ? `RECHARGE ${Math.ceil(panel.cooldown)}s` : "[E] / CLICK O2+";
+          ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+          ctx.fillRect(cx - 46, promptY, 92, 16);
+          ctx.strokeStyle = panel.cooldown > 0 ? "#475569" : panel.accent;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx - 46, promptY, 92, 16);
+          ctx.fillStyle = panel.cooldown > 0 ? "#94a3b8" : "#e2e8f0";
+          ctx.font = "700 8.5px 'Segoe UI', sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(text, cx, promptY + 11);
+        }
       }
     }
 
@@ -1128,6 +1247,20 @@
             -Math.PI / 2 + Math.PI * 2 * leak.progress
           );
           ctx.stroke();
+        }
+
+        // Interaction prompt when astronaut is close enough to seal
+        if (mode === "playing" && Math.hypot(player.x - leak.x, player.y - leak.y) <= 62) {
+          const py = leak.y > 100 ? leak.y - 36 : leak.y + 24;
+          ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+          ctx.fillRect(leak.x - 46, py, 92, 16);
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(leak.x - 46, py, 92, 16);
+          ctx.fillStyle = "#e0f2fe";
+          ctx.font = "700 8.5px 'Segoe UI', sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("[E] / CLICK SEAL", leak.x, py + 11);
         }
       }
     }
